@@ -1,10 +1,16 @@
-# Renders images from the CFD results. Run the solver first
+# Renders images and data from the CFD results. Run the solver first
 # (docker compose up --build in the repo root); it writes ../results/<CASE_NAME>/.
-# Images: <case>_U_z.png (top view), <case>_U_y.png and <case>_p_y.png (side view,
-# mid-span), <case>_psurf.png (surface pressure) and <case>_streamlines.png
-# (3D + surface streamlines), saved in ../results/.
-# CASE_NAME / ZOOM come from the shell or a paraview/.env file, e.g.
-#   CASE_NAME=run2 ZOOM=full docker compose up
+# Output goes to ../results/ (<case> = CASE_NAME):
+#   Velocity field:       <case>_U_z.png (top view), <case>_U_y.png (side view, centre plane),
+#                         <case>_U_y0.5.png (side view halfway out along the span)
+#   Pressure distribution: <case>_p_y.png / <case>_p_y0.5.png (Cp on the same planes),
+#                         <case>_cp_top.png / <case>_cp_bottom.png (Cp on the surface),
+#                         <case>_cp_y0.png, <case>_cp_y0.5.png and .csv (-Cp along the
+#                         aircraft at those spanwise stations)
+#   Other:                <case>_psurf.png (kinematic surface pressure),
+#                         <case>_streamlines.png (3D + surface streamlines)
+# CASE_NAME / ZOOM / CP_STATIONS / STREAM_* come from the shell or a paraview/.env file, e.g.
+#   CASE_NAME=run2 CP_STATIONS=0,0.3,0.6 docker compose up
 # Needs an NVIDIA GPU + NVIDIA Container Toolkit and access to nvcr.io.
 services:
   paraview:
@@ -25,14 +31,20 @@ services:
       CASE_FILE: /results/${CASE_NAME:-aircraft}/case.foam
       OUTPUT_DIR: /results
       ZOOM: ${ZOOM:-body}
+      CP_STATIONS: ${CP_STATIONS:-0,0.5}
+      STREAM_STYLE: ${STREAM_STYLE:-showcase}
+      STREAM_DENSITY: ${STREAM_DENSITY:-1.0}
+      STREAM_THICKNESS: ${STREAM_THICKNESS:-0.5}
+      IMAGE_WIDTH: ${IMAGE_WIDTH:-1920}
+      IMAGE_HEIGHT: ${IMAGE_HEIGHT:-1080}
 
     command:
       - sh
       - -c
       - |
-        for v in "U z" "U y" "p y" "psurf z" "streamlines z"; do
+        for v in "U z" "U y" "U y 0.5" "p y" "p y 0.5" "cp_top z" "cp_bottom z" "cpplot y" "psurf z" "streamlines z"; do
           set -- $$v
-          FIELD=$$1 SLICE_AXIS=$$2 pvpython /scripts/visualize.py || exit 1
+          FIELD=$$1 SLICE_AXIS=$$2 SLICE_POS=$${3:-0} pvpython /scripts/visualize.py || echo "VIEW FAILED: $$v"
         done
 
     shm_size: 8gb

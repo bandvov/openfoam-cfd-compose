@@ -105,7 +105,8 @@ WAKE_LEVEL = int(env("WAKE_LEVEL", str(max(SURFACE_REFINEMENT_MAX - 2, 1)
 # Keep only the last N written time directories (0 = keep all).
 PURGE_WRITE = int(env("PURGE_WRITE", "0"))
 # RESTART=1 continues the existing case from its latest saved time instead of
-# rebuilding it: the mesh and settings are reused and MAX_ITER more iterations run.
+# rebuilding it: the mesh and settings are reused and it runs on until iteration
+# MAX_ITER (a total, not extra iterations).
 RESTART = env("RESTART", "0").lower() in ("1", "true", "yes", "on")
 
 # Parallel solve (decomposePar + mpirun). 1 = serial.
@@ -711,7 +712,7 @@ def latest_time_dir() -> tuple[float, str]:
     return best
 
 
-def prepare_restart() -> str:
+def prepare_restart() -> str | None:
     """Point the existing case's controlDict at its latest time. Returns the log suffix."""
     global CHORD, AREA, U_INF
     if not (CASE / "constant" / "polyMesh" / "faces").is_file():
@@ -725,8 +726,15 @@ def prepare_restart() -> str:
 
     control = CASE / "system" / "controlDict"
     text = control.read_text()
-    end_time = value + MAX_ITER
-    end_text = f"{int(end_time)}" if end_time == int(end_time) else f"{end_time:g}"
+    # MAX_ITER is the total target, so only the remaining iterations are run.
+    if value >= MAX_ITER:
+        print(f"The case is already at iteration {name}, which is not below MAX_ITER "
+              f"= {MAX_ITER}, so there is nothing to solve. Raise MAX_ITER to continue, "
+              f"e.g. MAX_ITER={int(value) + 1000}. Only the wallShearStress field is "
+              "refreshed.", flush=True)
+        return None
+    remaining = MAX_ITER - value
+    end_text = f"{int(MAX_ITER)}"
     for pattern, replacement in (
         (r"^startFrom\s+\w+;", "startFrom latestTime;"),
         (r"^endTime\s+[^;]+;", f"endTime {end_text};"),
@@ -748,9 +756,9 @@ def prepare_restart() -> str:
                 AREA = value_f
             else:
                 U_INF = value_f
-    print(f"Restarting from time {name}; running up to {end_text} "
-          f"({MAX_ITER} more iterations). Mesh and settings are reused; only "
-          "MAX_ITER, NPROCS and PURGE_WRITE take effect.", flush=True)
+    print(f"Restarting from iteration {name}; running up to iteration {end_text} "
+          f"({remaining:g} remaining of MAX_ITER = {MAX_ITER}). Mesh and settings "
+          "are reused; only MAX_ITER, NPROCS and PURGE_WRITE take effect.", flush=True)
     return name
 
 
@@ -851,6 +859,9 @@ def main():
             raise RuntimeError(
                 f"RESTART=1 but there is no case at {CASE}. Run once without RESTART first.")
         restart_name = prepare_restart()
+        if restart_name is None:
+            compute_wall_shear()
+            return
         log_name = f"log.simpleFoam.restart-{restart_name}"
         print("\n=== OpenFOAM pipeline (restart) ===", flush=True)
         if NPROCS > 1:

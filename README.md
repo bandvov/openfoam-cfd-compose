@@ -37,8 +37,10 @@ every `max(100, MAX_ITER/5)` iterations. `0` holds the initial and boundary
 conditions. The last folder is the final solution (its number is the iteration where
 the run converged, or `MAX_ITER`).
 
-- **Continue a run:** set `RESTART=1` (and `MAX_ITER` to the number of *additional*
-  iterations) and run `docker compose up` again. The existing mesh, settings and
+- **Continue a run:** set `RESTART=1` and `MAX_ITER` to the *total* iteration count you
+  want (for example 4000), then run `docker compose up` again. It runs only the remaining
+  iterations from the latest saved one; if the case is already at or past `MAX_ITER`, it
+  says so and does nothing. The existing mesh, settings and
   latest solution are reused; nothing is deleted. The log goes to
   `log.simpleFoam.restart-<start time>` and the summary reports the new segment.
   Only `MAX_ITER`, `NPROCS` and `PURGE_WRITE` take effect on a restart. To change
@@ -104,6 +106,28 @@ the aircraft surface). The views are zoomed on the aircraft; use `ZOOM=full` for
 whole domain and `CASE_NAME=<name>` for another case. `p` is kinematic pressure
 (p/rho).
 
+### Pressure distribution and velocity field
+
+`docker compose up` in `paraview/` writes these to `results/` (`<case>` = `CASE_NAME`):
+
+- **Velocity field:** `<case>_U_z.png` (top view through the body), `<case>_U_y.png` (side
+  view, centre plane) and `<case>_U_y0.5.png` (side view halfway out along the span,
+  where the wing section is). All use the same fixed colour scale, 0 to 1.35 times the
+  free-stream speed, so they can be compared.
+- **Pressure coefficient Cp = p / (0.5 U_inf^2):** `<case>_p_y.png` and `<case>_p_y0.5.png`
+  (Cp on the same planes) and `<case>_cp_top.png` / `<case>_cp_bottom.png` (Cp on the
+  aircraft surface seen from above and from below). Scale fixed at -1.2 to 1.0.
+  Cp = 0 is the free-stream pressure; negative (blue) is suction, positive (red) is
+  compression, +1 is the stagnation point. The solver stores kinematic pressure p/rho;
+  the free-stream speed is read from the case, so nothing needs configuring.
+- **Pressure distribution curves:** `<case>_cp_y0.csv` and `<case>_cp_y0.5.csv` hold the
+  Cp values along the aircraft at spanwise stations (fractions of the half-span, set
+  with `CP_STATIONS`, default `0,0.5`; 0 is the centre plane); `<case>_cp_y0.png` and
+  `<case>_cp_y0.5.png` plot -Cp against x for the upper and lower surface (suction plots
+  upward, the usual way). The CSV is always written; the chart is best effort.
+- `SLICE_POS` (fraction of the body's half-extent along the slice axis, 0 = centre) moves
+  a slice, for example `FIELD=U SLICE_AXIS=y SLICE_POS=0.7 pvpython ...`.
+
 ### Streamline picture
 
 `<case>_streamlines.png` is an airliner-style image: 3D streamlines from a seed grid
@@ -111,9 +135,12 @@ upstream, drawn as tubes coloured by speed, plus streamlines on the aircraft sur
 that follow the wall shear stress (they show the near-wall flow direction and
 separation). The solver step now also writes the `wallShearStress` field
 (`log.wallShearStress`). For a case you already solved, run once with
-`RESTART=1 MAX_ITER=1` to write that field without re-solving, then run the ParaView
+`RESTART=1` with `MAX_ITER` at or below the saved iteration count (for example `MAX_ITER=1`) to
+write that field without re-solving, then run the ParaView
 compose again. If the field is missing, the image still shows the 3D streamlines.
-The picture is only as good as the mesh: a coarse mesh gives rough surface lines.
+`STREAM_DENSITY` (default 1.0; 0.5 = half as many lines, 2 = twice) controls how many
+streamlines are drawn, `STREAM_THICKNESS` (default 0.5; 1.0 = twice as thick) their width, `STREAM_STYLE=classic` gives a plain look and
+`IMAGE_WIDTH`/`IMAGE_HEIGHT` set the resolution. The picture is only as good as the mesh: a coarse mesh gives rough surface lines.
 
 ## Troubleshooting
 
